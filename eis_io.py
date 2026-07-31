@@ -26,6 +26,7 @@ class ImpedanceChannel:
 
 
 def load_eis_file(file_path: str, channel: str | None = None) -> EisDataset:
+    file_path = os.fspath(file_path)
     ext = os.path.splitext(file_path)[1].lower()
     if ext == ".mpr":
         return load_biologic_mpr(file_path, channel=channel)
@@ -63,7 +64,8 @@ def load_biologic_mpt(file_path: str, channel: str | None = None) -> EisDataset:
     last_error = None
     for encoding in ("ascii", "utf-8", "latin1", "cp1252"):
         try:
-            data, comments = BioLogic.MPTfile(file_path, encoding=encoding)
+            with open(file_path, "rb") as handle:
+                data, comments = BioLogic.MPTfile(handle, encoding=encoding)
             break
         except (UnicodeDecodeError, ValueError) as exc:
             last_error = exc

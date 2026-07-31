@@ -56,14 +56,8 @@ jobs:
         shell: pwsh
         run: python -m PyInstaller --clean --noconfirm eis_app.spec
 
-      - name: Prepare tracked BioLogic smoke sample
-        shell: pwsh
-        run: |
-          $sample = Get-ChildItem -Path "swagelok_test" -Filter "*3_C01.mpr" | Select-Object -First 1
-          if ($null -eq $sample) {
-            throw "Tracked BioLogic EIS sample was not found."
-          }
-          Copy-Item -LiteralPath $sample.FullName -Destination "ci-biologic.mpr"
+      - name: Prepare public synthetic BioLogic smoke sample
+        run: python tests/create_biologic_fixture.py ci-biologic.mpt
 
       - name: Run packaged release acceptance
         shell: pwsh
@@ -72,7 +66,7 @@ jobs:
           --skip-tests
           --require-packaged
           --packaged-exe "dist\eis_qt\eis_qt.exe"
-          --biologic-sample "ci-biologic.mpr"
+          --biologic-sample "ci-biologic.mpt"
           --output "dist\release-passport-windows.json"
 
       - name: Record executable checksum

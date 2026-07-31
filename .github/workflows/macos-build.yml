@@ -52,11 +52,8 @@ jobs:
       - name: Build PyInstaller application bundle
         run: python -m PyInstaller --clean --noconfirm eis_macos.spec
 
-      - name: Prepare tracked BioLogic smoke sample
-        run: |
-          sample="$(find swagelok_test -maxdepth 1 -type f -name '*3_C01.mpr' -print -quit)"
-          test -n "$sample"
-          cp "$sample" ci-biologic.mpr
+      - name: Prepare public synthetic BioLogic smoke sample
+        run: python tests/create_biologic_fixture.py ci-biologic.mpt
 
       - name: Verify ad-hoc code signature
         run: codesign --verify --deep --strict --verbose=2 "dist/EIS Solver.app"
@@ -68,7 +65,7 @@ jobs:
           --require-gcc
           --require-packaged
           --packaged-exe "dist/EIS Solver.app/Contents/MacOS/eis_qt"
-          --biologic-sample "ci-biologic.mpr"
+          --biologic-sample "ci-biologic.mpt"
           --output "dist/release-passport-macos-arm64.json"
 
       - name: Archive application and record checksum

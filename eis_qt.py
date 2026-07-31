@@ -1,9 +1,13 @@
 import csv
 from dataclasses import dataclass
+from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import sys
+import tempfile
 import warnings
 
 os.environ.setdefault("MPLCONFIGDIR", os.path.join(os.path.dirname(__file__), ".matplotlib"))
@@ -103,7 +107,7 @@ UI_TRANSLATIONS = {
         "Russian": "Русский",
         "Open EIS files": "Открыть EIS файлы",
         "Open folder": "Открыть папку",
-        "Import reliable result...": "Импорт reliable-результата...",
+        "Import reliable result...": "Импорт надёжного вывода...",
         "Run auto-fit": "Автофит",
         "Run selected presets": "Фит пресетов",
         "Run manual circuit": "Фит ручной схемы",
@@ -115,8 +119,8 @@ UI_TRANSLATIONS = {
         "Open files": "Открыть файлы",
         "Cancel": "Отмена",
         "Channel": "Канал",
-        "Pro mode": "Pro режим",
-        "Pro circuit controls": "Pro настройки схем",
+        "Pro mode": "Расширенный режим",
+        "Pro circuit controls": "Расширенные настройки схем",
         "Interface": "Интерфейс",
         "Transport": "Транспорт",
         "Run selected presets": "Фит пресетов",
@@ -143,21 +147,32 @@ UI_TRANSLATIONS = {
         "Detected Columns": "Найденные колонки",
         "Best Parameters": "Лучшие параметры",
         "Value": "Значение",
-        "Confidence": "Довер. интервал",
+        "Confidence": "Локальная ошибка",
         "Rel. error, %": "Отн. ошибка, %",
         "No dataset loaded.": "Данные не загружены.",
         "No fit has been run.": "Фитинг ещё не запускался.",
         "No successful fit.": "Нет успешного фитинга.",
         "Ready": "Готово",
         "Export": "Экспорт",
-        "Choose export outputs": "Выберите, что экспортировать",
-        "Batch summary CSV": "Сводка batch CSV",
+        "Choose export outputs": "Выберите содержимое пакетного экспорта",
+        "Batch summary CSV": "Общая сводка CSV",
+        "Batch workbook XLSX": "Общая книга Excel XLSX",
+        "Per-experiment files": "Файлы для каждого опыта",
+        "Source file copy": "Копия исходного файла",
+        "Spectrum and fitted curve CSV": "Спектр и подобранная кривая CSV",
         "All model results CSV": "Все результаты моделей CSV",
-        "Best parameters CSV": "Лучшие параметры CSV",
+        "Best parameters CSV": "Параметры лучшей модели CSV",
         "Parser metadata CSV": "Метаданные парсера CSV",
-        "Kramers-Kronig check CSV": "Проверка Крамерса-Кронига CSV",
-        "Excel workbook XLSX": "Excel workbook XLSX",
-        "Selected report + plots": "Отчёт выбранного файла + графики",
+        "Kramers-Kronig check CSV": "Проверка Крамерса—Кронига CSV",
+        "Reliable decision JSON": "Надёжный вывод JSON",
+        "Text report": "Текстовый отчёт",
+        "Nyquist plot": "График Найквиста",
+        "Bode plot": "График Боде",
+        "Residuals plot": "График остатков",
+        "Kramers-Kronig plot": "График Крамерса—Кронига",
+        "Export parent folder": "Папка для пакетного экспорта",
+        "Export complete": "Экспорт завершён",
+        "Exported {count} experiment folder(s) to:\n{path}": "Экспортировано папок опытов: {count}\n{path}",
         "Open EIS folder": "Открыть папку EIS",
         "EIS data (*.mpr *.mpt *.txt *.csv *.dat);;All files (*.*)": "Данные EIS (*.mpr *.mpt *.txt *.csv *.dat);;Все файлы (*.*)",
         "All files (*.*)": "Все файлы (*.*)",
@@ -213,6 +228,98 @@ UI_TRANSLATIONS = {
         "Inference result (*.json);;All files (*.*)": "Результат inference (*.json);;Все файлы (*.*)",
         "Inference import error": "Ошибка импорта inference",
         "Load the matching EIS dataset before importing its inference result.": "Сначала загрузите соответствующий EIS-спектр.",
+        "Nyquist": "Найквист",
+        "Bode": "Боде",
+        "Residuals": "Остатки",
+        "KK Check": "КК-проверка",
+        "Parser": "Парсер",
+        "Off": "Выкл.",
+        "Ideal RC": "Идеальный RC",
+        "Charge transfer": "Перенос заряда",
+        "Film + charge transfer": "Плёнка + перенос заряда",
+        "Interface screening": "Скрининг интерфейса",
+        "Diffusion / Warburg": "Диффузия / Варбург",
+        "Inductive loop": "Индуктивная петля",
+        "Transport full": "Полный транспортный набор",
+        "Selected": "Выбрано",
+        "Available channels": "Доступные каналы",
+        "Frequency": "Частота",
+        "Message": "Сообщение",
+        "Mean fit error": "Средняя ошибка подбора",
+        "RC terms": "RC-членов",
+        "Unknown": "неизвестно",
+        "Ohm": "Ом",
+        "Open an EIS file": "Откройте файл EIS",
+        "Run fit to inspect residuals": "Запустите подбор для просмотра остатков",
+        "Kramers-Kronig check was not run.": "Проверка Крамерса—Кронига не запускалась.",
+        "KK check failed": "КК-проверка завершилась ошибкой",
+        "Experiment": "Эксперимент",
+        "Fit result": "Подбор",
+        "Re residual": "Остаток Re",
+        "Im residual": "Остаток Im",
+        "Relative residual": "Относительный остаток",
+        "Lin-KK RC fit": "RC-подбор Lin-KK",
+        "Phase(Z) [deg]": "Фаза(Z) [град]",
+        "Frequency [Hz]": "Частота [Гц]",
+        "Residual [Ohm]": "Остаток [Ом]",
+        "KK error [%]": "Ошибка КК [%]",
+        "Auto-fit": "Автофит",
+        "Preset fit": "Подбор по пресетам",
+        "Manual circuit": "Ручная схема",
+        "Fit cancelled.": "Подбор отменён.",
+        "Fit cancelled": "Подбор отменён",
+        "Fit complete.": "Подбор завершён.",
+        "Fit complete": "Подбор завершён",
+        "Cancel requested. Waiting for the current fit to finish...": "Запрошена отмена. Ожидается завершение текущей схемы...",
+        "Pro mode enabled.": "Расширенный режим включён.",
+        "Pro mode hidden.": "Расширенный режим выключен.",
+        "No circuit fit completed.": "Не завершён ни один подбор схемы.",
+        "Circuit format help": "Используйте строки схем impedance.py.\n\nПоследовательное соединение: разделяйте элементы знаком '-'.\nПараллельное соединение: записывайте ветви как p(...,...).\n\nПримеры:\nR0-p(R1,CPE0)\nR0-p(R1,CPE0)-p(R2,CPE1)\nR0-p(R1,CPE0)-W0\nL0-R0-p(R1,CPE0)\n\nПоддерживаемые элементы:\nR, C, CPE, W, Wo, Ws, L.\nИндексы важны: R0, R1, CPE0, CPE1.",
+        "FIT": "ПОДОБРАНО",
+        "LOADED": "ЗАГРУЖЕНО",
+        "ERROR": "ОШИБКА",
+        "Yes": "Да",
+        "No": "Нет",
+        "Could not load presets: {error}": "Не удалось загрузить пресеты: {error}",
+        "Enter a manual circuit first.": "Сначала введите ручную схему.",
+        "Fill parameter guesses before saving a preset.": "Перед сохранением пресета заполните начальные значения параметров.",
+        "Saved preset '{name}' to {path}": "Пресет «{name}» сохранён в {path}",
+        "Loaded preset '{name}'": "Пресет «{name}» загружен",
+        "Deleted preset '{name}'": "Пресет «{name}» удалён",
+        "JSON does not contain a decision object": "JSON не содержит объекта decision.",
+        "Imported reliable inference: {path}": "Надёжный вывод импортирован: {path}",
+        "Loaded {count} file(s).": "Загружено файлов: {count}.",
+        "Loaded {path}": "Загружен файл: {path}",
+        "Read error: {error}": "Ошибка чтения: {error}",
+        "Switched {file} to channel {channel}": "Для файла {file} выбран канал {channel}",
+        "Running {label} for {count} file(s)...": "Запуск «{label}» для файлов: {count}...",
+        "Fitting {file}": "Подбор: {file}",
+        "Result does not contain a decision object.": "Результат не содержит объекта decision.",
+        "Extended reliability check cancelled.": "Расширенная проверка отменена.",
+        "Saved {path}": "Сохранено: {path}",
+        "Export parent folder does not exist: {path}": "Папка для экспорта не существует: {path}",
+        "Preset fit: {interface} + {transport}": "Подбор по пресетам: {interface} + {transport}",
+        "Manual circuit: {circuit}": "Ручная схема: {circuit}",
+        "Incomplete manual parameter row {row}.": "Строка ручных параметров {row} заполнена не полностью.",
+        "Lower bound must be below upper bound for {name}.": "Нижняя граница для {name} должна быть меньше верхней.",
+        "Adaptive routing enabled.": "Включена адаптивная маршрутизация схем.",
+        "{count} circuit(s) selected.": "Выбрано схем: {count}.",
+        "Fitting {file}...": "Подбор для {file}...",
+        "Tier {tier}: {count} circuit(s): {circuits}": "Уровень {tier}: схем — {count}: {circuits}",
+        "Best for {file}: {circuit}, fit={fit:.3f}%, BIC={bic:.2f}": "Лучшее для {file}: {circuit}, ошибка={fit:.3f}%, BIC={bic:.2f}",
+        "Fit error for {file}: {error}": "Ошибка подбора для {file}: {error}",
+        "Running extended reliability check for {file}...": "Расширенная проверка надёжности для {file}...",
+        "Extended reliability check complete for {file}.": "Расширенная проверка надёжности для {file} завершена.",
+        "Extended reliability check failed for {file}: {error}": "Расширенная проверка надёжности для {file} завершилась ошибкой: {error}",
+        "KK status": "Статус КК",
+        "Maximum error": "Максимальная ошибка",
+        "Selected channel preset": "Выбранный набор схем",
+        "{status}, fit={fit:.3f}%": "{status}, ошибка={fit:.3f}%",
+        "{status}: {error}": "{status}: {error}",
+        "SPICE export refused: {error}": "Экспорт SPICE отклонён: {error}",
+        "SPICE package validated: {path}": "Пакет SPICE проверен: {path}",
+        "Controller export refused: {error}": "Экспорт для контроллера отклонён: {error}",
+        "Controller C package validated: {path}": "Пакет C для контроллера проверен: {path}",
     }
 }
 
@@ -268,26 +375,46 @@ class ExportDialog(QDialog):
         layout.addWidget(QLabel(translate(language, "Choose export outputs")))
 
         self.summary_box = QCheckBox(translate(language, "Batch summary CSV"))
+        self.excel_box = QCheckBox(translate(language, "Batch workbook XLSX"))
+        layout.addWidget(self.summary_box)
+        layout.addWidget(self.excel_box)
+        layout.addWidget(QLabel(translate(language, "Per-experiment files")))
+
+        self.source_box = QCheckBox(translate(language, "Source file copy"))
+        self.spectrum_box = QCheckBox(translate(language, "Spectrum and fitted curve CSV"))
         self.all_results_box = QCheckBox(translate(language, "All model results CSV"))
         self.best_params_box = QCheckBox(translate(language, "Best parameters CSV"))
         self.parser_box = QCheckBox(translate(language, "Parser metadata CSV"))
         self.kk_box = QCheckBox(translate(language, "Kramers-Kronig check CSV"))
-        self.excel_box = QCheckBox(translate(language, "Excel workbook XLSX"))
-        self.selected_report_box = QCheckBox(translate(language, "Selected report + plots"))
+        self.reliable_box = QCheckBox(translate(language, "Reliable decision JSON"))
+        self.report_box = QCheckBox(translate(language, "Text report"))
+        self.nyquist_box = QCheckBox(translate(language, "Nyquist plot"))
+        self.bode_box = QCheckBox(translate(language, "Bode plot"))
+        self.residuals_box = QCheckBox(translate(language, "Residuals plot"))
+        self.kk_plot_box = QCheckBox(translate(language, "Kramers-Kronig plot"))
 
         for checkbox in (
-            self.summary_box,
+            self.source_box,
+            self.spectrum_box,
             self.all_results_box,
             self.best_params_box,
             self.parser_box,
             self.kk_box,
-            self.excel_box,
-            self.selected_report_box,
+            self.reliable_box,
+            self.report_box,
+            self.nyquist_box,
+            self.bode_box,
+            self.residuals_box,
+            self.kk_plot_box,
         ):
             checkbox.setChecked(True)
             layout.addWidget(checkbox)
+        self.summary_box.setChecked(True)
+        self.excel_box.setChecked(True)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText("ОК" if language == "ru" else "OK")
+        buttons.button(QDialogButtonBox.Cancel).setText(translate(language, "Cancel"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -295,12 +422,19 @@ class ExportDialog(QDialog):
     def selected_exports(self):
         return {
             "summary": self.summary_box.isChecked(),
+            "excel": self.excel_box.isChecked(),
+            "source": self.source_box.isChecked(),
+            "spectrum": self.spectrum_box.isChecked(),
             "all_results": self.all_results_box.isChecked(),
             "best_params": self.best_params_box.isChecked(),
             "parser": self.parser_box.isChecked(),
             "kk": self.kk_box.isChecked(),
-            "excel": self.excel_box.isChecked(),
-            "selected_report": self.selected_report_box.isChecked(),
+            "reliable": self.reliable_box.isChecked(),
+            "report": self.report_box.isChecked(),
+            "nyquist": self.nyquist_box.isChecked(),
+            "bode": self.bode_box.isChecked(),
+            "residuals": self.residuals_box.isChecked(),
+            "kk_plot": self.kk_plot_box.isChecked(),
         }
 
 
@@ -330,25 +464,25 @@ class AboutGuideDialog(QDialog):
                 "Copyright © 2026 Stepan Tarasov (stpntrsvv)\n"
                 "GNU GPL v3.0 or later. Программа поставляется БЕЗ КАКИХ-ЛИБО ГАРАНТИЙ.\n\n"
                 "Рабочая программа для анализа EIS: загрузка спектров, подбор эквивалентных схем, "
-                "Nyquist/Bode/residuals, batch-анализ и экспорт.\n\n"
+                "графики Найквиста и Боде, остатки, пакетный анализ и экспорт.\n\n"
                 "Быстрый сценарий\n"
-                "1. Нажмите Open files, Open folder или перетащите файлы/папку в окно.\n"
-                "2. Проверьте таблицу Datasets и выбранный канал.\n"
-                "3. Нажмите Run auto-fit.\n"
-                "4. Смотрите Best Parameters, Nyquist, Bode и Residuals.\n"
-                "5. Нажмите Export... и выберите CSV/XLSX/отчёт/графики.\n\n"
-                "Pro mode\n"
-                "- Включите Pro mode, если нужно выбрать семейства схем вручную.\n"
-                "- Interface: RC/CPE, перенос заряда, две дуги.\n"
-                "- Transport: Warburg/диффузия и индуктивные петли.\n"
-                "- Run selected presets фитит только выбранные семейства.\n\n"
-                "- Пакеты SPICE и C для контроллера появляются в конце панели инструментов только в Pro mode и только после готового подбора.\n\n"
+                "1. Нажмите «Открыть файлы» или «Открыть папку» либо перетащите данные в окно.\n"
+                "2. Проверьте таблицу данных и выбранный канал.\n"
+                "3. Нажмите «Автофит».\n"
+                "4. Изучите лучшие параметры, графики и остатки.\n"
+                "5. Нажмите «Экспорт» и выберите нужные файлы для всех опытов.\n\n"
+                "Расширенный режим\n"
+                "- Включите расширенный режим для ручного выбора семейств схем.\n"
+                "- «Интерфейс»: RC/CPE, перенос заряда, две дуги.\n"
+                "- «Транспорт»: Варбург/диффузия и индуктивные петли.\n"
+                "- Подбор по пресетам проверяет только выбранные семейства.\n"
+                "- Пакеты SPICE и C для контроллера доступны после успешного подбора.\n\n"
                 "Ручная схема\n"
                 "1. Введите строку схемы, например R0-p(R1,CPE0)-p(R2,CPE1).\n"
-                "2. Нажмите Fill guesses, чтобы заполнить Initial/Lower/Upper.\n"
+                "2. Нажмите «Заполнить оценки», чтобы получить начальные значения и границы.\n"
                 "3. Отредактируйте значения при необходимости.\n"
-                "4. Нажмите Run manual.\n"
-                "5. Save preset сохранит схему и bounds локально на этом компьютере.\n\n"
+                "4. Нажмите «Ручной фит».\n"
+                "5. «Сохранить пресет» сохранит схему и границы локально на этом компьютере.\n\n"
                 "Формат схем\n"
                 "- '-' означает последовательное соединение.\n"
                 "- p(...,...) означает параллельное соединение.\n"
@@ -356,13 +490,15 @@ class AboutGuideDialog(QDialog):
                 "- Индексы важны: R0, R1, CPE0, CPE1.\n\n"
                 "Диагностика модели\n"
                 "- OK: явных предупреждений нет.\n"
-                "- WARN: модель может быть полезной, но стоит проверить flags/residuals.\n"
+                "- WARN: модель может быть полезной, но нужно проверить флаги и остатки.\n"
                 "- BAD: сильная неидентифицируемость, плохие параметры или попадание в границы.\n"
                 "- Рекомендованная модель выбирается по BIC среди не-BAD кандидатов.\n\n"
+                "Проверка Крамерса—Кронига\n"
+                "- PASS/WARN/FAIL отражает согласованность спектра Lin-KK до интерпретации параметров.\n"
+                "- WARN/FAIL нужно рассматривать вместе с графиком КК, остатками и протоколом опыта.\n\n"
                 "Форматы файлов\n"
-                "- Текстовые SmartStat/generic txt/csv/dat.\n"
-                "- BioLogic .mpt через galvani.\n"
-                "- BioLogic .mpr поддержан через galvani, но реальный EIS .mpr ещё нужно валидировать на лабораторном файле.\n"
+                "- Текстовые SmartStat и обычные TXT/CSV/DAT.\n"
+                "- BioLogic .mpt и .mpr через galvani; оба формата проверены.\n"
             )
 
         return (
@@ -442,13 +578,18 @@ class FitWorker(QObject):
         circuits: list[str] | None,
         run_label: str,
         parameter_overrides_by_circuit=None,
+        language="en",
     ):
         super().__init__()
         self.cases = cases
         self.circuits = circuits
         self.run_label = run_label
         self.parameter_overrides_by_circuit = parameter_overrides_by_circuit or {}
+        self.language = language
         self.cancel_requested = False
+
+    def t(self, text):
+        return translate(self.language, text)
 
     @Slot()
     def run(self):
@@ -457,9 +598,12 @@ class FitWorker(QObject):
         completed = 0
         cancelled = False
         if adaptive:
-            self.log.emit(f"{self.run_label}: adaptive_v2 routing enabled.")
+            self.log.emit(f"{self.run_label}: {self.t('Adaptive routing enabled.')}")
         else:
-            self.log.emit(f"{self.run_label}: {len(self.circuits)} circuit(s) selected.")
+            self.log.emit(
+                f"{self.run_label}: "
+                + self.t("{count} circuit(s) selected.").format(count=len(self.circuits))
+            )
         for index, case in enumerate(self.cases):
             if self.cancel_requested:
                 cancelled = True
@@ -467,25 +611,28 @@ class FitWorker(QObject):
 
             label = os.path.basename(case.file_path)
             self.started_case.emit(index, label)
-            self.log.emit(f"Fitting {label}...")
+            self.log.emit(self.t("Fitting {file}...").format(file=label))
             try:
                 def on_tier(tier, circuits, _metadata):
                     nonlocal total
                     if adaptive:
                         total += len(circuits)
-                    self.log.emit(
-                        f"  tier {tier}: {len(circuits)} circuit(s): "
-                        + ", ".join(circuits)
-                    )
+                    self.log.emit("  " + self.t(
+                        "Tier {tier}: {count} circuit(s): {circuits}"
+                    ).format(tier=tier, count=len(circuits), circuits=", ".join(circuits)))
 
                 def on_result(result):
                     nonlocal completed
                     completed += 1
                     self.progress.emit(completed, max(total, completed))
                     outcome = (
-                        f"{result.status}, fit={result.mean_fit_error:.3f}%"
+                        self.t("{status}, fit={fit:.3f}%").format(
+                            status=result.status, fit=result.mean_fit_error
+                        )
                         if result.success
-                        else f"{result.status}: {result.error_message}"
+                        else self.t("{status}: {error}").format(
+                            status=result.status, error=result.error_message
+                        )
                     )
                     self.log.emit(
                         f"  {result.circuit_string}: {outcome} "
@@ -505,21 +652,24 @@ class FitWorker(QObject):
                     cancelled = True
                     break
                 if fit_outcome.best is None:
-                    raise RuntimeError("No circuit fit completed.")
+                    raise RuntimeError(self.t("No circuit fit completed."))
                 self.finished_case.emit(
                     index,
                     fit_outcome.fits,
                     fit_outcome.best,
                     fit_outcome.routing_metadata,
                 )
-                self.log.emit(
-                    f"Best for {label}: {fit_outcome.best.circuit_string}, "
-                    f"fit={fit_outcome.best.mean_fit_error:.3f}%, "
-                    f"BIC={fit_outcome.best.bic:.2f}"
-                )
+                self.log.emit(self.t(
+                    "Best for {file}: {circuit}, fit={fit:.3f}%, BIC={bic:.2f}"
+                ).format(
+                    file=label,
+                    circuit=fit_outcome.best.circuit_string,
+                    fit=fit_outcome.best.mean_fit_error,
+                    bic=fit_outcome.best.bic,
+                ))
             except Exception as exc:
                 self.failed_case.emit(index, str(exc))
-                self.log.emit(f"Fit error for {label}: {exc}")
+                self.log.emit(self.t("Fit error for {file}: {error}").format(file=label, error=exc))
 
         self.finished.emit(cancelled)
 
@@ -534,17 +684,21 @@ class ReliableInferenceWorker(QObject):
     log = Signal(str)
     finished = Signal(bool)
 
-    def __init__(self, case_index: int, file_path: str, channel: str | None):
+    def __init__(self, case_index: int, file_path: str, channel: str | None, language="en"):
         super().__init__()
         self.case_index = case_index
         self.file_path = file_path
         self.channel = channel
+        self.language = language
         self.cancel_requested = False
+
+    def t(self, text):
+        return translate(self.language, text)
 
     @Slot()
     def run(self):
         label = os.path.basename(self.file_path)
-        self.log.emit(f"Running extended reliability check for {label}...")
+        self.log.emit(self.t("Running extended reliability check for {file}...").format(file=label))
         try:
             payload = run_inference(
                 self.file_path,
@@ -555,11 +709,11 @@ class ReliableInferenceWorker(QObject):
                 self.finished.emit(True)
                 return
             self.result_ready.emit(self.case_index, payload)
-            self.log.emit(f"Extended reliability check complete for {label}.")
+            self.log.emit(self.t("Extended reliability check complete for {file}.").format(file=label))
             self.finished.emit(False)
         except Exception as exc:
             self.failed.emit(self.case_index, str(exc))
-            self.log.emit(f"Extended reliability check failed for {label}: {exc}")
+            self.log.emit(self.t("Extended reliability check failed for {file}: {error}").format(file=label, error=exc))
             self.finished.emit(False)
 
     @Slot()
@@ -999,6 +1153,20 @@ class EisQtApp(QMainWindow):
         self.language = language
         self.apply_language()
 
+    def populate_builtin_preset_combos(self):
+        interface_key = self.interface_combo.currentData() or "Interface screening"
+        transport_key = self.transport_combo.currentData() or "Off"
+        self.interface_combo.clear()
+        for key in INTERFACE_PRESETS:
+            self.interface_combo.addItem(self.t(key), key)
+        self.transport_combo.clear()
+        for key in TRANSPORT_PRESETS:
+            self.transport_combo.addItem(self.t(key), key)
+        interface_index = self.interface_combo.findData(interface_key)
+        transport_index = self.transport_combo.findData(transport_key)
+        self.interface_combo.setCurrentIndex(max(0, interface_index))
+        self.transport_combo.setCurrentIndex(max(0, transport_index))
+
     def show_about_guide(self):
         dialog = AboutGuideDialog(self, language=self.language)
         dialog.exec()
@@ -1051,6 +1219,7 @@ class EisQtApp(QMainWindow):
         self.load_user_preset_button.setText(self.t("Load"))
         self.save_user_preset_button.setText(self.t("Save preset"))
         self.delete_user_preset_button.setText(self.t("Delete"))
+        self.populate_builtin_preset_combos()
 
         self.manual_bounds_table.setHorizontalHeaderLabels(
             [self.t("Parameter"), self.t("Initial"), self.t("Lower"), self.t("Upper")]
@@ -1084,11 +1253,11 @@ class EisQtApp(QMainWindow):
         self.params_table.setHorizontalHeaderLabels(
             [self.t("Parameter"), self.t("Value"), self.t("Confidence"), self.t("Rel. error, %")]
         )
-        self.tabs.setTabText(0, "Nyquist")
-        self.tabs.setTabText(1, "Bode")
-        self.tabs.setTabText(2, "Residuals")
-        self.tabs.setTabText(3, "KK Check")
-        self.tabs.setTabText(4, "Parser")
+        self.tabs.setTabText(0, self.t("Nyquist"))
+        self.tabs.setTabText(1, self.t("Bode"))
+        self.tabs.setTabText(2, self.t("Residuals"))
+        self.tabs.setTabText(3, self.t("KK Check"))
+        self.tabs.setTabText(4, self.t("Parser"))
         self.tabs.setTabText(5, self.t("Best Parameters"))
         self.tabs.setTabText(6, self.t("Reliable Decision"))
         self.run_reliable_button.setText(
@@ -1105,6 +1274,8 @@ class EisQtApp(QMainWindow):
         self.populate_reliable_decision_tab()
         if not self.statusBar().currentMessage():
             self.statusBar().showMessage(self.t("Ready"))
+        if self.active_case():
+            self.set_current_case(self.current_case_index)
 
     def active_case(self):
         if 0 <= self.current_case_index < len(self.cases):
@@ -1153,7 +1324,7 @@ class EisQtApp(QMainWindow):
             self.user_presets = {}
         except Exception as exc:
             self.user_presets = {}
-            self.log(f"Could not load Pro presets: {exc}")
+            self.log(self.t("Could not load presets: {error}").format(error=exc))
         self.refresh_user_preset_combo()
 
     def write_user_presets(self):
@@ -1171,11 +1342,11 @@ class EisQtApp(QMainWindow):
     def current_manual_preset(self):
         circuit = self.manual_circuit()
         if not circuit:
-            raise ValueError("Enter a manual circuit first.")
+            raise ValueError(self.t("Enter a manual circuit first."))
         if self.manual_bounds_table.rowCount() == 0:
             self.populate_manual_bounds_table()
         if self.manual_bounds_table.rowCount() == 0:
-            raise ValueError("Fill parameter guesses before saving a preset.")
+            raise ValueError(self.t("Fill parameter guesses before saving a preset."))
         bounds = []
         for row in range(self.manual_bounds_table.rowCount()):
             values = []
@@ -1221,14 +1392,16 @@ class EisQtApp(QMainWindow):
             return
         self.refresh_user_preset_combo()
         self.user_preset_combo.setCurrentText(name.strip())
-        self.log(f"Saved Pro preset '{name.strip()}' to {user_presets_path()}")
+        self.log(self.t("Saved preset '{name}' to {path}").format(
+            name=name.strip(), path=user_presets_path()
+        ))
 
     def load_selected_user_preset(self):
         name = self.user_preset_combo.currentText()
         if not name:
             return
         self.apply_manual_preset(self.user_presets.get(name, {}))
-        self.log(f"Loaded Pro preset '{name}'")
+        self.log(self.t("Loaded preset '{name}'").format(name=name))
 
     def delete_selected_user_preset(self):
         name = self.user_preset_combo.currentText()
@@ -1250,7 +1423,7 @@ class EisQtApp(QMainWindow):
             QMessageBox.critical(self, self.t("Preset error"), str(exc))
             return
         self.refresh_user_preset_combo()
-        self.log(f"Deleted Pro preset '{name}'")
+        self.log(self.t("Deleted preset '{name}'").format(name=name))
 
     def open_file(self):
         file_paths, _ = QFileDialog.getOpenFileNames(
@@ -1291,7 +1464,7 @@ class EisQtApp(QMainWindow):
             decision = payload.get("decision")
             source_file = payload.get("file")
             if not isinstance(decision, dict):
-                raise ValueError("JSON does not contain a decision object")
+                raise ValueError(self.t("JSON does not contain a decision object"))
             source_resolved = os.path.normcase(os.path.abspath(source_file)) if source_file else ""
             matched_index = next(
                 (
@@ -1316,7 +1489,7 @@ class EisQtApp(QMainWindow):
             self.cases[matched_index].inference_payload = payload
             self.set_current_case(matched_index)
             self.tabs.setCurrentIndex(6)
-            self.log(f"Imported reliable inference: {result_path}")
+            self.log(self.t("Imported reliable inference: {path}").format(path=result_path))
         except Exception as exc:
             QMessageBox.critical(self, self.t("Inference import error"), str(exc))
 
@@ -1354,13 +1527,13 @@ class EisQtApp(QMainWindow):
 
         self.results_table.setRowCount(0)
         self.params_table.setRowCount(0)
-        self.best_label.setText("No fit has been run.")
+        self.best_label.setText(self.t("No fit has been run."))
         self.log_output.clear()
-        self.log(f"Loaded {len(loaded_cases)} file(s).")
+        self.log(self.t("Loaded {count} file(s).").format(count=len(loaded_cases)))
         for case in loaded_cases:
-            self.log(f"Loaded {case.file_path}")
+            self.log(self.t("Loaded {path}").format(path=case.file_path))
         for failure in failures:
-            self.log(f"Read error: {failure}")
+            self.log(self.t("Read error: {error}").format(error=failure))
 
         self.run_action.setEnabled(True)
         self.run_button.setEnabled(True)
@@ -1384,7 +1557,7 @@ class EisQtApp(QMainWindow):
         self.run_selected_button.setEnabled(enabled and self.fit_thread is None and bool(self.cases))
         self.run_manual_button.setEnabled(enabled and self.fit_thread is None and bool(self.cases))
         self.update_spice_export_action()
-        self.log("Pro mode enabled." if enabled else "Pro mode hidden.")
+        self.log(self.t("Pro mode enabled.") if enabled else self.t("Pro mode hidden."))
 
     def update_spice_export_action(self):
         case = self.active_case()
@@ -1399,23 +1572,26 @@ class EisQtApp(QMainWindow):
 
     def selected_preset_circuits(self):
         circuits = []
-        for circuit in INTERFACE_PRESETS.get(self.interface_combo.currentText(), []):
+        for circuit in INTERFACE_PRESETS.get(self.interface_combo.currentData(), []):
             if circuit not in circuits:
                 circuits.append(circuit)
-        for circuit in TRANSPORT_PRESETS.get(self.transport_combo.currentText(), []):
+        for circuit in TRANSPORT_PRESETS.get(self.transport_combo.currentData(), []):
             if circuit not in circuits:
                 circuits.append(circuit)
         return circuits
 
     def run_auto_fit(self):
-        self.run_fit(None, "Auto-fit")
+        self.run_fit(None, self.t("Auto-fit"))
 
     def run_selected_fit(self):
         circuits = self.selected_preset_circuits()
         if not circuits:
             QMessageBox.information(self, self.t("No circuits selected"), self.t("Select at least one Interface or Transport preset."))
             return
-        label = f"Preset fit: {self.interface_combo.currentText()} + {self.transport_combo.currentText()}"
+        label = self.t("Preset fit: {interface} + {transport}").format(
+            interface=self.interface_combo.currentText(),
+            transport=self.transport_combo.currentText(),
+        )
         self.run_fit(circuits, label)
 
     def manual_circuit(self):
@@ -1431,7 +1607,11 @@ class EisQtApp(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, self.t("Manual parameter error"), str(exc))
             return
-        self.run_fit([circuit], f"Manual circuit: {circuit}", parameter_overrides_by_circuit={circuit: overrides})
+        self.run_fit(
+            [circuit],
+            self.t("Manual circuit: {circuit}").format(circuit=circuit),
+            parameter_overrides_by_circuit={circuit: overrides},
+        )
 
     def clear_manual_bounds_table(self, *_args):
         self.manual_bounds_table.setRowCount(0)
@@ -1480,14 +1660,14 @@ class EisQtApp(QMainWindow):
             lower_item = self.manual_bounds_table.item(row, 2)
             upper_item = self.manual_bounds_table.item(row, 3)
             if not all((name_item, initial_item, lower_item, upper_item)):
-                raise ValueError(f"Incomplete manual parameter row {row + 1}.")
+                raise ValueError(self.t("Incomplete manual parameter row {row}.").format(row=row + 1))
 
             name = name_item.text().strip()
             initial = float(initial_item.text())
             lower = float(lower_item.text())
             upper = float(upper_item.text())
             if lower >= upper:
-                raise ValueError(f"Lower bound must be below upper bound for {name}.")
+                raise ValueError(self.t("Lower bound must be below upper bound for {name}.").format(name=name))
             overrides[name] = {"initial": initial, "lower": lower, "upper": upper}
         return overrides
 
@@ -1495,17 +1675,7 @@ class EisQtApp(QMainWindow):
         QMessageBox.information(
             self,
             self.t("Circuit format"),
-            "Use impedance.py circuit strings.\n\n"
-            "Series: separate elements with '-'\n"
-            "Parallel: wrap branches as p(...,...)\n\n"
-            "Examples:\n"
-            "R0-p(R1,CPE0)\n"
-            "R0-p(R1,CPE0)-p(R2,CPE1)\n"
-            "R0-p(R1,CPE0)-W0\n"
-            "L0-R0-p(R1,CPE0)\n\n"
-            "Supported elements here:\n"
-            "R, C, CPE, W, Wo, Ws, L.\n"
-            "Number suffixes matter: R0, R1, CPE0, CPE1.",
+            self.t("Circuit format help"),
         )
 
     def run_fit(
@@ -1520,7 +1690,9 @@ class EisQtApp(QMainWindow):
             return
 
         circuits = None if circuits is None else list(circuits)
-        self.log(f"Running {run_label} for {len(self.cases)} file(s)...")
+        self.log(self.t("Running {label} for {count} file(s)...").format(
+            label=run_label, count=len(self.cases)
+        ))
 
         for case in self.cases:
             case.results = None
@@ -1538,7 +1710,13 @@ class EisQtApp(QMainWindow):
         self.set_fit_controls_running(True)
 
         self.fit_thread = QThread(self)
-        self.fit_worker = FitWorker(self.cases, circuits, run_label, parameter_overrides_by_circuit)
+        self.fit_worker = FitWorker(
+            self.cases,
+            circuits,
+            run_label,
+            parameter_overrides_by_circuit,
+            language=self.language,
+        )
         self.fit_worker.moveToThread(self.fit_thread)
         self.fit_thread.started.connect(self.fit_worker.run)
         self.fit_worker.started_case.connect(self.on_fit_started_case)
@@ -1573,6 +1751,7 @@ class EisQtApp(QMainWindow):
             case_index,
             case.file_path,
             case.selected_channel,
+            language=self.language,
         )
         self.fit_worker.moveToThread(self.fit_thread)
         self.fit_thread.started.connect(self.fit_worker.run)
@@ -1588,7 +1767,7 @@ class EisQtApp(QMainWindow):
 
     def cancel_fit(self):
         if self.fit_worker is not None:
-            self.log("Cancel requested. Waiting for the current fit to finish...")
+            self.log(self.t("Cancel requested. Waiting for the current fit to finish..."))
             self.fit_worker.cancel()
             self.cancel_action.setEnabled(False)
             self.cancel_button.setEnabled(False)
@@ -1630,7 +1809,7 @@ class EisQtApp(QMainWindow):
 
     @Slot(int, str)
     def on_fit_started_case(self, index: int, label: str):
-        self.statusBar().showMessage(f"Fitting {label}")
+        self.statusBar().showMessage(self.t("Fitting {file}").format(file=label))
         if 0 <= index < len(self.cases):
             self.current_case_index = index
             self.populate_cases_table()
@@ -1676,11 +1855,11 @@ class EisQtApp(QMainWindow):
     @Slot(bool)
     def on_fit_finished(self, cancelled: bool):
         if cancelled:
-            self.log("Fit cancelled.")
-            self.statusBar().showMessage("Fit cancelled")
+            self.log(self.t("Fit cancelled."))
+            self.statusBar().showMessage(self.t("Fit cancelled"))
         else:
-            self.log("Fit complete.")
-            self.statusBar().showMessage("Fit complete")
+            self.log(self.t("Fit complete."))
+            self.statusBar().showMessage(self.t("Fit complete"))
         self.populate_cases_table()
         if self.cases:
             self.set_current_case(max(0, self.current_case_index))
@@ -1692,7 +1871,7 @@ class EisQtApp(QMainWindow):
             return
         decision = payload.get("decision") if isinstance(payload, dict) else None
         if not isinstance(decision, dict):
-            self.on_reliable_decision_failed(index, "Result does not contain a decision object.")
+            self.on_reliable_decision_failed(index, self.t("Result does not contain a decision object."))
             return
         case = self.cases[index]
         case.inference_payload = payload
@@ -1719,7 +1898,7 @@ class EisQtApp(QMainWindow):
         self.progress_bar.setValue(0 if cancelled else 1)
         self.run_reliable_button.setText(self.t("Run reliable decision"))
         if cancelled:
-            self.log("Extended reliability check cancelled.")
+            self.log(self.t("Extended reliability check cancelled."))
         self.set_fit_controls_running(False)
         self.populate_reliable_decision_tab()
 
@@ -1760,19 +1939,19 @@ class EisQtApp(QMainWindow):
         self.cases_table.setRowCount(len(self.cases))
         for row, case in enumerate(self.cases):
             if case.best_result:
-                status = "FIT"
+                status = self.t("FIT")
                 best_circuit = case.best_result.circuit_string
                 fit_error = f"{case.best_result.mean_fit_error:.3f}"
                 bic = f"{case.best_result.bic:.2f}"
                 flags = ", ".join(case.best_result.flags) if case.best_result.flags else "-"
             elif case.error_message:
-                status = "ERROR"
+                status = self.t("ERROR")
                 best_circuit = case.error_message
                 fit_error = ""
                 bic = ""
                 flags = case.error_message
             else:
-                status = "LOADED"
+                status = self.t("LOADED")
                 best_circuit = ""
                 fit_error = ""
                 bic = ""
@@ -1825,12 +2004,12 @@ class EisQtApp(QMainWindow):
         case = self.cases[index]
         self.file_label.setText(os.path.basename(case.file_path))
         self.scale_label.setText(
-            f"Selected: {index + 1} / {len(self.cases)}\n"
-            f"Format: {case.source_format or 'unknown'}\n"
-            f"Points: {len(case.frequencies)}\n"
+            f"{self.t('Selected')}: {index + 1} / {len(self.cases)}\n"
+            f"{self.t('Format')}: {case.source_format or self.t('Unknown')}\n"
+            f"{self.t('Points')}: {len(case.frequencies)}\n"
             f"KK: {case.kk_result.status if case.kk_result else '-'}\n"
-            f"R0 ~= {case.scale.r0:.2f} Ohm\n"
-            f"R_transfer ~= {case.scale.r_transfer:.2f} Ohm\n"
+            f"R0 ~= {case.scale.r0:.2f} {self.t('Ohm')}\n"
+            f"R_transfer ~= {case.scale.r_transfer:.2f} {self.t('Ohm')}\n"
             f"C ~= {case.scale.capacitance:.2e} F"
         )
         self.populate_results_table()
@@ -1895,7 +2074,9 @@ class EisQtApp(QMainWindow):
         case.inference_decision = None
         case.inference_payload = None
         case.error_message = ""
-        self.log(f"Switched {os.path.basename(case.file_path)} to channel {case.selected_channel}")
+        self.log(self.t("Switched {file} to channel {channel}").format(
+            file=os.path.basename(case.file_path), channel=case.selected_channel
+        ))
         self.populate_cases_table()
         self.set_current_case(self.current_case_index)
 
@@ -1932,7 +2113,7 @@ class EisQtApp(QMainWindow):
     def populate_parser_tab(self):
         case = self.active_case()
         if not case:
-            self.parser_summary.setText("No dataset loaded.")
+            self.parser_summary.setText(self.t("No dataset loaded."))
             self.columns_table.setRowCount(0)
             self.metadata_output.clear()
             return
@@ -1940,11 +2121,11 @@ class EisQtApp(QMainWindow):
         metadata = case.metadata or {}
         available_channels = case.available_channels or metadata.get("available_channels", [])
         self.parser_summary.setText(
-            f"File: {case.file_path}\n"
-            f"Format: {case.source_format}\n"
-            f"Selected channel: {case.selected_channel}\n"
-            f"Available channels: {', '.join(available_channels) if available_channels else '-'}\n"
-            f"Frequency: {metadata.get('frequency_column', '-')}\n"
+            f"{self.t('File')}: {case.file_path}\n"
+            f"{self.t('Format')}: {case.source_format}\n"
+            f"{self.t('Channel')}: {case.selected_channel}\n"
+            f"{self.t('Available channels')}: {', '.join(available_channels) if available_channels else '-'}\n"
+            f"{self.t('Frequency')}: {metadata.get('frequency_column', '-')}\n"
             f"Re: {metadata.get('real_column', '-')}\n"
             f"Im: {metadata.get('imaginary_column', '-')} ({metadata.get('imaginary_mode', '-')})"
         )
@@ -1957,35 +2138,35 @@ class EisQtApp(QMainWindow):
     def populate_kk_tab(self):
         case = self.active_case()
         if not case:
-            self.kk_summary.setText("No dataset loaded.")
+            self.kk_summary.setText(self.t("No dataset loaded."))
             return
 
         kk = case.kk_result
         if not kk:
-            self.kk_summary.setText("Kramers-Kronig check was not run.")
+            self.kk_summary.setText(self.t("Kramers-Kronig check was not run."))
             return
         if not kk.success:
             self.kk_summary.setText(
                 f"{os.path.basename(case.file_path)}\n"
-                f"KK status: {kk.status}\n"
-                f"Flags: {', '.join(kk.flags) if kk.flags else '-'}\n"
-                f"Message: {kk.error_message}"
+                f"{self.t('KK status')}: {kk.status}\n"
+                f"{self.t('Flags')}: {', '.join(kk.flags) if kk.flags else '-'}\n"
+                f"{self.t('Message')}: {kk.error_message}"
             )
             return
 
         self.kk_summary.setText(
             f"{os.path.basename(case.file_path)}\n"
-            f"KK status: {kk.status} | RMSE: {kk.rmse_percent:.3f}% | "
-            f"Max: {kk.max_error_percent:.3f}% | "
+            f"{self.t('KK status')}: {kk.status} | RMSE: {kk.rmse_percent:.3f}% | "
+            f"{self.t('Maximum error')}: {kk.max_error_percent:.3f}% | "
             f"mu: {kk.mu:.3f} | "
-            f"RC terms: {kk.n_rc}\n"
-            f"Flags: {', '.join(kk.flags) if kk.flags else '-'}"
+            f"{self.t('RC terms')}: {kk.n_rc}\n"
+            f"{self.t('Flags')}: {', '.join(kk.flags) if kk.flags else '-'}"
         )
 
     def populate_params_table(self):
         case = self.active_case()
         if not case or not case.best_result or not case.best_result.model:
-            self.best_label.setText("No successful fit.")
+            self.best_label.setText(self.t("No successful fit."))
             self.params_table.setRowCount(0)
             return
 
@@ -1994,10 +2175,10 @@ class EisQtApp(QMainWindow):
             f"{os.path.basename(case.file_path)}\n"
             f"{result.circuit_string}\n"
             f"{circuit_to_readable(result.circuit_string)}\n"
-            f"Mean fit error: {result.mean_fit_error:.3f}% | "
+            f"{self.t('Mean fit error')}: {result.mean_fit_error:.3f}% | "
             f"BIC: {result.bic:.2f} | "
-            f"Status: {result.status} | "
-            f"Flags: {', '.join(result.flags) if result.flags else '-'}"
+            f"{self.t('Status')}: {result.status} | "
+            f"{self.t('Flags')}: {', '.join(result.flags) if result.flags else '-'}"
         )
 
         model = result.model
@@ -2039,14 +2220,14 @@ class EisQtApp(QMainWindow):
         case = self.active_case()
         ax = self.canvas.ax
         ax.clear()
-        ax.set_xlabel("Re(Z) [Ohm]")
-        ax.set_ylabel("-Im(Z) [Ohm]")
+        ax.set_xlabel("Re(Z) [Ом]" if self.language == "ru" else "Re(Z) [Ohm]")
+        ax.set_ylabel("-Im(Z) [Ом]" if self.language == "ru" else "-Im(Z) [Ohm]")
         ax.grid(True, linestyle="--", alpha=0.5)
 
         if case is not None:
-            ax.plot(case.z_experimental.real, -case.z_experimental.imag, "o", color="royalblue", label="Experiment")
+            ax.plot(case.z_experimental.real, -case.z_experimental.imag, "o", color="royalblue", label=self.t("Experiment"))
 
-            if case.best_result and case.best_result.model:
+            if case.best_result and callable(getattr(case.best_result.model, "predict", None)):
                 f_grid = np.logspace(np.log10(case.frequencies.min()), np.log10(case.frequencies.max()), 500)
                 z_predicted = case.best_result.model.predict(f_grid)
                 ax.plot(
@@ -2055,7 +2236,7 @@ class EisQtApp(QMainWindow):
                     "-",
                     color="crimson",
                     lw=2.5,
-                    label=f"Fit: {case.best_result.circuit_string}",
+                    label=f"{self.t('Fit result')}: {case.best_result.circuit_string}",
                 )
                 ax.set_title(
                     f"{os.path.basename(case.file_path)} | "
@@ -2068,7 +2249,7 @@ class EisQtApp(QMainWindow):
             ax.axis("equal")
             ax.legend()
         else:
-            ax.set_title("Open an EIS file")
+            ax.set_title(self.t("Open an EIS file"))
 
         self.canvas.draw()
 
@@ -2079,9 +2260,9 @@ class EisQtApp(QMainWindow):
         ax_mag.clear()
         ax_phase.clear()
 
-        ax_mag.set_ylabel("|Z| [Ohm]")
-        ax_phase.set_ylabel("Phase(Z) [deg]")
-        ax_phase.set_xlabel("Frequency [Hz]")
+        ax_mag.set_ylabel("|Z| [Ом]" if self.language == "ru" else "|Z| [Ohm]")
+        ax_phase.set_ylabel(self.t("Phase(Z) [deg]"))
+        ax_phase.set_xlabel(self.t("Frequency [Hz]"))
         ax_mag.grid(True, which="both", linestyle="--", alpha=0.35)
         ax_phase.grid(True, which="both", linestyle="--", alpha=0.35)
 
@@ -2092,14 +2273,14 @@ class EisQtApp(QMainWindow):
             magnitude = np.abs(z_data)
             phase = np.angle(z_data, deg=True)
 
-            ax_mag.semilogx(frequencies, magnitude, "o", color="royalblue", label="Experiment")
-            ax_phase.semilogx(frequencies, phase, "o", color="royalblue", label="Experiment")
+            ax_mag.semilogx(frequencies, magnitude, "o", color="royalblue", label=self.t("Experiment"))
+            ax_phase.semilogx(frequencies, phase, "o", color="royalblue", label=self.t("Experiment"))
 
-            if case.best_result and case.best_result.model:
+            if case.best_result and callable(getattr(case.best_result.model, "predict", None)):
                 f_grid = np.logspace(np.log10(case.frequencies.min()), np.log10(case.frequencies.max()), 500)
                 z_predicted = case.best_result.model.predict(f_grid)
-                ax_mag.semilogx(f_grid, np.abs(z_predicted), "-", color="crimson", lw=2.2, label="Fit")
-                ax_phase.semilogx(f_grid, np.angle(z_predicted, deg=True), "-", color="crimson", lw=2.2, label="Fit")
+                ax_mag.semilogx(f_grid, np.abs(z_predicted), "-", color="crimson", lw=2.2, label=self.t("Fit result"))
+                ax_phase.semilogx(f_grid, np.angle(z_predicted, deg=True), "-", color="crimson", lw=2.2, label=self.t("Fit result"))
                 ax_mag.set_title(
                     f"{os.path.basename(case.file_path)} | "
                     f"{circuit_to_readable(case.best_result.circuit_string)}"
@@ -2110,7 +2291,7 @@ class EisQtApp(QMainWindow):
             ax_mag.legend()
             ax_phase.legend()
         else:
-            ax_mag.set_title("Open an EIS file")
+            ax_mag.set_title(self.t("Open an EIS file"))
 
         self.bode_canvas.draw()
 
@@ -2121,13 +2302,17 @@ class EisQtApp(QMainWindow):
         ax_complex.clear()
         ax_relative.clear()
 
-        ax_complex.set_ylabel("Residual [Ohm]")
+        ax_complex.set_ylabel(self.t("Residual [Ohm]"))
         ax_relative.set_ylabel("|Residual| / |Z| [%]")
-        ax_relative.set_xlabel("Frequency [Hz]")
+        ax_relative.set_xlabel(self.t("Frequency [Hz]"))
         ax_complex.grid(True, which="both", linestyle="--", alpha=0.35)
         ax_relative.grid(True, which="both", linestyle="--", alpha=0.35)
 
-        if case is not None and case.best_result and case.best_result.model:
+        if (
+            case is not None
+            and case.best_result
+            and callable(getattr(case.best_result.model, "predict", None))
+        ):
             order = np.argsort(case.frequencies)
             frequencies = case.frequencies[order]
             z_data = case.z_experimental[order]
@@ -2135,9 +2320,9 @@ class EisQtApp(QMainWindow):
             residual = z_data - z_predicted
             relative = np.abs(residual) / np.maximum(np.abs(z_data), 1e-30) * 100
 
-            ax_complex.semilogx(frequencies, residual.real, "o-", color="darkgreen", label="Re residual")
-            ax_complex.semilogx(frequencies, residual.imag, "o-", color="darkorange", label="Im residual")
-            ax_relative.semilogx(frequencies, relative, "o-", color="crimson", label="Relative residual")
+            ax_complex.semilogx(frequencies, residual.real, "o-", color="darkgreen", label=self.t("Re residual"))
+            ax_complex.semilogx(frequencies, residual.imag, "o-", color="darkorange", label=self.t("Im residual"))
+            ax_relative.semilogx(frequencies, relative, "o-", color="crimson", label=self.t("Relative residual"))
             ax_complex.axhline(0, color="black", lw=1.0, alpha=0.5)
             ax_complex.set_title(
                 f"{os.path.basename(case.file_path)} | "
@@ -2146,9 +2331,9 @@ class EisQtApp(QMainWindow):
             ax_complex.legend()
             ax_relative.legend()
         elif case is not None:
-            ax_complex.set_title("Run fit to inspect residuals")
+            ax_complex.set_title(self.t("Run fit to inspect residuals"))
         else:
-            ax_complex.set_title("Open an EIS file")
+            ax_complex.set_title(self.t("Open an EIS file"))
 
         self.residual_canvas.draw()
 
@@ -2159,17 +2344,24 @@ class EisQtApp(QMainWindow):
         ax_nyquist.clear()
         ax_error.clear()
 
-        ax_nyquist.set_xlabel("Re(Z) [Ohm]")
-        ax_nyquist.set_ylabel("-Im(Z) [Ohm]")
-        ax_error.set_ylabel("KK error [%]")
-        ax_error.set_xlabel("Frequency [Hz]")
+        ax_nyquist.set_xlabel("Re(Z) [Ом]" if self.language == "ru" else "Re(Z) [Ohm]")
+        ax_nyquist.set_ylabel("-Im(Z) [Ом]" if self.language == "ru" else "-Im(Z) [Ohm]")
+        ax_error.set_ylabel(self.t("KK error [%]"))
+        ax_error.set_xlabel(self.t("Frequency [Hz]"))
         ax_nyquist.grid(True, linestyle="--", alpha=0.35)
         ax_error.grid(True, which="both", linestyle="--", alpha=0.35)
 
-        if case is not None and case.kk_result and case.kk_result.success:
+        if (
+            case is not None
+            and case.kk_result
+            and case.kk_result.success
+            and case.kk_result.z_fit is not None
+            and case.kk_result.frequencies is not None
+            and case.kk_result.relative_error_percent is not None
+        ):
             kk = case.kk_result
-            ax_nyquist.plot(case.z_experimental.real, -case.z_experimental.imag, "o", color="royalblue", label="Experiment")
-            ax_nyquist.plot(kk.z_fit.real, -kk.z_fit.imag, "-", color="darkgreen", lw=2.0, label="Lin-KK RC fit")
+            ax_nyquist.plot(case.z_experimental.real, -case.z_experimental.imag, "o", color="royalblue", label=self.t("Experiment"))
+            ax_nyquist.plot(kk.z_fit.real, -kk.z_fit.imag, "-", color="darkgreen", lw=2.0, label=self.t("Lin-KK RC fit"))
             ax_nyquist.axis("equal")
             ax_nyquist.legend()
             ax_nyquist.set_title(
@@ -2177,16 +2369,16 @@ class EisQtApp(QMainWindow):
                 f"(RMSE {kk.rmse_percent:.2f}%)"
             )
 
-            ax_error.semilogx(kk.frequencies, kk.relative_error_percent, "o-", color="crimson", label="Relative error")
+            ax_error.semilogx(kk.frequencies, kk.relative_error_percent, "o-", color="crimson", label=self.t("Relative residual"))
             ax_error.axhline(2.0, color="darkgreen", lw=1.0, alpha=0.55, linestyle="--")
             ax_error.axhline(5.0, color="darkred", lw=1.0, alpha=0.55, linestyle="--")
             ax_error.legend()
         elif case is not None and case.kk_result:
-            ax_nyquist.set_title(f"KK check failed: {case.kk_result.error_message}")
+            ax_nyquist.set_title(f"{self.t('KK check failed')}: {case.kk_result.error_message}")
         elif case is not None:
-            ax_nyquist.set_title("Kramers-Kronig check was not run")
+            ax_nyquist.set_title(self.t("Kramers-Kronig check was not run."))
         else:
-            ax_nyquist.set_title("Open an EIS file")
+            ax_nyquist.set_title(self.t("Open an EIS file"))
 
         self.kk_canvas.draw()
 
@@ -2199,15 +2391,15 @@ class EisQtApp(QMainWindow):
             writer.writeheader()
             writer.writerows(rows)
 
-    def write_xlsx(self, path):
+    def write_xlsx(self, path, cases=None):
         from openpyxl import Workbook
 
         sheets = [
-            ("Summary", self.batch_summary_rows()),
-            ("All Results", self.all_results_rows()),
-            ("Best Parameters", self.best_parameter_rows()),
-            ("Parser Metadata", self.parser_metadata_rows()),
-            ("KK Check", self.kk_check_rows()),
+            ("Summary", self.batch_summary_rows(cases)),
+            ("All Results", self.all_results_rows(cases)),
+            ("Best Parameters", self.best_parameter_rows(cases)),
+            ("Parser Metadata", self.parser_metadata_rows(cases)),
+            ("KK Check", self.kk_check_rows(cases)),
         ]
         workbook = Workbook()
         default_sheet = workbook.active
@@ -2229,9 +2421,9 @@ class EisQtApp(QMainWindow):
 
         workbook.save(path)
 
-    def batch_summary_rows(self):
+    def batch_summary_rows(self, cases=None):
         rows = []
-        for index, case in enumerate(self.cases, start=1):
+        for index, case in enumerate(self.cases if cases is None else cases, start=1):
             result = case.best_result
             rows.append(
                 {
@@ -2267,9 +2459,9 @@ class EisQtApp(QMainWindow):
             )
         return rows
 
-    def all_results_rows(self):
+    def all_results_rows(self, cases=None):
         rows = []
-        for case_index, case in enumerate(self.cases, start=1):
+        for case_index, case in enumerate(self.cases if cases is None else cases, start=1):
             for result_index, result in enumerate(case.results or [], start=1):
                 rows.append(
                     {
@@ -2298,9 +2490,9 @@ class EisQtApp(QMainWindow):
                 )
         return rows
 
-    def best_parameter_rows(self):
+    def best_parameter_rows(self, cases=None):
         rows = []
-        for case_index, case in enumerate(self.cases, start=1):
+        for case_index, case in enumerate(self.cases if cases is None else cases, start=1):
             result = case.best_result
             if not result or not result.model:
                 continue
@@ -2321,9 +2513,9 @@ class EisQtApp(QMainWindow):
                 )
         return rows
 
-    def kk_check_rows(self):
+    def kk_check_rows(self, cases=None):
         rows = []
-        for case_index, case in enumerate(self.cases, start=1):
+        for case_index, case in enumerate(self.cases if cases is None else cases, start=1):
             kk = case.kk_result
             rows.append(
                 {
@@ -2344,9 +2536,9 @@ class EisQtApp(QMainWindow):
             )
         return rows
 
-    def parser_metadata_rows(self):
+    def parser_metadata_rows(self, cases=None):
         rows = []
-        for case_index, case in enumerate(self.cases, start=1):
+        for case_index, case in enumerate(self.cases if cases is None else cases, start=1):
             metadata = case.metadata or {}
             base = {
                 "case_index": case_index,
@@ -2427,7 +2619,7 @@ class EisQtApp(QMainWindow):
             QApplication.restoreOverrideCursor()
             self.update_spice_export_action()
             QMessageBox.critical(self, self.t("SPICE export refused"), str(exc))
-            self.log(f"SPICE export refused: {exc}")
+            self.log(self.t("SPICE export refused: {error}").format(error=exc))
             return
         finally:
             if QApplication.overrideCursor() is not None:
@@ -2447,7 +2639,9 @@ class EisQtApp(QMainWindow):
                 f"ngspice: {package.simulator_version}"
             )
         QMessageBox.information(self, self.t("SPICE export complete"), message)
-        self.log(f"SPICE package validated: {package.package_directory}")
+        self.log(self.t("SPICE package validated: {path}").format(
+            path=package.package_directory
+        ))
 
     def export_controller_package_for_active_case(self):
         case = self.active_case()
@@ -2530,7 +2724,7 @@ class EisQtApp(QMainWindow):
                 self.t("Controller export refused"),
                 str(exc),
             )
-            self.log(f"Controller export refused: {exc}")
+            self.log(self.t("Controller export refused: {error}").format(error=exc))
             return
         finally:
             if QApplication.overrideCursor() is not None:
@@ -2556,7 +2750,9 @@ class EisQtApp(QMainWindow):
             self.t("Controller export complete"),
             message,
         )
-        self.log(f"Controller C package validated: {package.package_directory}")
+        self.log(self.t("Controller C package validated: {path}").format(
+            path=package.package_directory
+        ))
 
     def export_results(self):
         if not self.cases:
@@ -2573,172 +2769,294 @@ class EisQtApp(QMainWindow):
             QMessageBox.information(self, self.t("Nothing selected"), self.t("Select at least one export output."))
             return
 
-        save_base, _ = QFileDialog.getSaveFileName(self, self.t("Export base name"), "", self.t("All files (*.*)"))
-        if not save_base:
+        parent_directory = QFileDialog.getExistingDirectory(
+            self,
+            self.t("Export parent folder"),
+            "",
+        )
+        if not parent_directory:
             return
 
-        saved_paths = []
         try:
-            if exports["summary"]:
-                path = save_base + "_summary.csv"
-                rows = self.batch_summary_rows()
-                self.write_csv(path, list(rows[0].keys()) if rows else [], rows)
-                saved_paths.append(path)
-
-            if exports["all_results"]:
-                path = save_base + "_all_results.csv"
-                rows = self.all_results_rows()
-                headers = [
-                    "case_index",
-                    "result_index",
-                    "file",
-                    "file_name",
-                    "selected_channel",
-                    "circuit",
-                    "is_best",
-                    "success",
-                    "status",
-                    "fit_percent",
-                    "max_param_error_percent",
-                    "weighted_rss",
-                    "aic",
-                    "bic",
-                    "n_params",
-                    "elapsed_seconds",
-                    "flags",
-                    "error_message",
-                ]
-                self.write_csv(path, headers, rows)
-                saved_paths.append(path)
-
-            if exports["best_params"]:
-                path = save_base + "_best_parameters.csv"
-                rows = self.best_parameter_rows()
-                headers = [
-                    "case_index",
-                    "file",
-                    "file_name",
-                    "selected_channel",
-                    "circuit",
-                    "parameter",
-                    "value",
-                    "confidence",
-                    "relative_error_percent",
-                ]
-                self.write_csv(path, headers, rows)
-                saved_paths.append(path)
-
-            if exports["parser"]:
-                path = save_base + "_parser_metadata.csv"
-                rows = self.parser_metadata_rows()
-                headers = ["case_index", "file", "file_name", "source_format", "selected_channel", "key", "value"]
-                self.write_csv(path, headers, rows)
-                saved_paths.append(path)
-
-            if exports["kk"]:
-                path = save_base + "_kk_check.csv"
-                rows = self.kk_check_rows()
-                headers = [
-                    "case_index",
-                    "file",
-                    "file_name",
-                    "source_format",
-                    "selected_channel",
-                    "status",
-                    "success",
-                    "rmse_percent",
-                    "max_error_percent",
-                    "mu",
-                    "n_rc",
-                    "flags",
-                    "error_message",
-                ]
-                self.write_csv(path, headers, rows)
-                saved_paths.append(path)
-
-            if exports["excel"]:
-                path = save_base + "_workbook.xlsx"
-                self.write_xlsx(path)
-                saved_paths.append(path)
-
-            if exports["selected_report"]:
-                saved_paths.extend(self.export_selected_report(save_base))
+            package_path, saved_paths = self.export_batch_package(
+                parent_directory,
+                exports,
+            )
         except Exception as exc:
             QMessageBox.critical(self, self.t("Export error"), str(exc))
             return
 
         for path in saved_paths:
-            self.log(f"Saved {path}")
+            self.log(self.t("Saved {path}").format(path=path))
+        message = self.t("Exported {count} experiment folder(s) to:\n{path}").format(
+            count=len(self.cases),
+            path=package_path,
+        )
+        QMessageBox.information(self, self.t("Export complete"), message)
 
     def save_results(self):
         self.export_results()
 
-    def export_selected_report(self, save_base):
-        case = self.active_case()
-        if not case or not case.best_result:
-            return []
+    @staticmethod
+    def safe_experiment_name(index, file_path):
+        stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", Path(file_path).stem)
+        stem = stem.strip(" ._") or "experiment"
+        return f"{index:03d}_{stem[:80]}"
 
-        report_path = save_base + "_report.txt"
-        plot_path = save_base + "_nyquist.png"
-        bode_path = save_base + "_bode.png"
-        residual_path = save_base + "_residuals.png"
-        kk_path = save_base + "_kk_check.png"
+    @staticmethod
+    def _unique_package_path(parent, timestamp):
+        candidate = parent / f"EIS-Solver-export-{timestamp}"
+        suffix = 2
+        while candidate.exists():
+            candidate = parent / f"EIS-Solver-export-{timestamp}-{suffix}"
+            suffix += 1
+        return candidate
 
+    def spectrum_rows(self, case):
+        prediction = None
+        if case.best_result and callable(getattr(case.best_result.model, "predict", None)):
+            prediction = np.asarray(case.best_result.model.predict(case.frequencies))
+        rows = []
+        for index, (frequency, impedance) in enumerate(
+            zip(case.frequencies, case.z_experimental),
+            start=1,
+        ):
+            fitted = prediction[index - 1] if prediction is not None else None
+            rows.append({
+                "point_index": index,
+                "frequency_hz": frequency,
+                "z_real_ohm": impedance.real,
+                "z_imag_ohm": impedance.imag,
+                "minus_z_imag_ohm": -impedance.imag,
+                "z_magnitude_ohm": abs(impedance),
+                "phase_deg": np.angle(impedance, deg=True),
+                "fit_z_real_ohm": fitted.real if fitted is not None else "",
+                "fit_z_imag_ohm": fitted.imag if fitted is not None else "",
+                "fit_minus_z_imag_ohm": -fitted.imag if fitted is not None else "",
+                "fit_z_magnitude_ohm": abs(fitted) if fitted is not None else "",
+                "fit_phase_deg": np.angle(fitted, deg=True) if fitted is not None else "",
+                "relative_residual_percent": (
+                    abs(impedance - fitted) / max(abs(impedance), 1e-30) * 100
+                    if fitted is not None else ""
+                ),
+            })
+        return rows
+
+    def write_case_report(self, case, report_path):
+        ru = self.language == "ru"
         with open(report_path, "w", encoding="utf-8") as file:
-            file.write("EIS equivalent-circuit report\n")
-            file.write(f"Source file: {case.file_path}\n")
-            file.write(f"Source format: {case.source_format}\n")
-            file.write(f"Selected channel: {case.selected_channel}\n")
+            file.write("Отчёт EIS по эквивалентной схеме\n" if ru else "EIS equivalent-circuit report\n")
+            file.write(("Исходный файл: " if ru else "Source file: ") + f"{case.file_path}\n")
+            file.write(("Формат: " if ru else "Source format: ") + f"{case.source_format}\n")
+            file.write(("Выбранный канал: " if ru else "Selected channel: ") + f"{case.selected_channel}\n")
             if case.metadata:
-                file.write(f"Parser metadata: {case.metadata}\n")
+                file.write(("Метаданные парсера: " if ru else "Parser metadata: ") + f"{case.metadata}\n")
             if case.kk_result:
                 kk = case.kk_result
-                file.write(
-                    "Kramers-Kronig check: "
-                    f"{kk.status}, RMSE={kk.rmse_percent:.3f}%, "
-                    f"max={kk.max_error_percent:.3f}%, "
-                    f"mu={kk.mu:.3f}, "
-                    f"flags={', '.join(kk.flags) if kk.flags else '-'}\n"
-                )
-            file.write(f"Circuit: {case.best_result.circuit_string}\n")
-            file.write(f"Model: ${circuit_to_latex(case.best_result.circuit_string)}$\n")
-            file.write(f"Mean fit error: {case.best_result.mean_fit_error:.3f}%\n")
-            file.write(f"Max parameter error: {case.best_result.max_param_error:.2f}%\n\n")
-            file.write(f"Weighted RSS: {case.best_result.rss_weighted:.6e}\n")
-            file.write(f"AIC: {case.best_result.aic:.6f}\n")
-            file.write(f"BIC: {case.best_result.bic:.6f}\n")
-            file.write(f"Status: {case.best_result.status}\n")
-            file.write(f"Fit time: {case.best_result.elapsed_seconds:.3f} s\n")
-            file.write(f"Flags: {', '.join(case.best_result.flags) if case.best_result.flags else '-'}\n\n")
-            file.write("All circuit attempts:\n")
-            for result in case.results or []:
-                if result.success:
+                kk_prefix = "Проверка Крамерса—Кронига: " if ru else "Kramers-Kronig check: "
+                if kk.success:
                     file.write(
-                        f"  [{result.status}] {result.circuit_string}: "
-                        f"fit={result.mean_fit_error:.3f}%, "
-                        f"BIC={result.bic:.3f}, "
-                        f"AIC={result.aic:.3f}, "
-                        f"param={result.max_param_error:.2f}%, "
-                        f"time={result.elapsed_seconds:.3f}s, "
-                        f"flags={', '.join(result.flags) if result.flags else '-'}\n"
+                        kk_prefix
+                        + f"{kk.status}, RMSE={kk.rmse_percent:.3f}%, "
+                        f"max={kk.max_error_percent:.3f}%, mu={kk.mu:.3f}, "
+                        f"flags={', '.join(kk.flags) if kk.flags else '-'}\n"
                     )
                 else:
                     file.write(
-                        f"  [{result.status}] {result.circuit_string}: "
-                        f"time={result.elapsed_seconds:.3f}s, {result.error_message}\n"
+                        kk_prefix
+                        + f"{kk.status}, flags={', '.join(kk.flags) if kk.flags else '-'}, "
+                        + ("ошибка=" if ru else "error=")
+                        + f"{kk.error_message or '-'}\n"
+                    )
+            result = case.best_result
+            if not result:
+                file.write("Успешного подбора нет.\n" if ru else "No successful fit.\n")
+                return
+            file.write(("Схема: " if ru else "Circuit: ") + f"{result.circuit_string}\n")
+            file.write(("Модель: " if ru else "Model: ") + f"${circuit_to_latex(result.circuit_string)}$\n")
+            file.write(("Средняя ошибка подбора: " if ru else "Mean fit error: ") + f"{result.mean_fit_error:.3f}%\n")
+            file.write(("Макс. ошибка параметра: " if ru else "Max parameter error: ") + f"{result.max_param_error:.2f}%\n\n")
+            file.write(f"Weighted RSS: {result.rss_weighted:.6e}\nAIC: {result.aic:.6f}\nBIC: {result.bic:.6f}\n")
+            file.write(("Статус: " if ru else "Status: ") + f"{result.status}\n")
+            file.write(("Время подбора: " if ru else "Fit time: ") + f"{result.elapsed_seconds:.3f} s\n")
+            file.write(("Флаги: " if ru else "Flags: ") + f"{', '.join(result.flags) if result.flags else '-'}\n\n")
+            file.write("Все попытки схем:\n" if ru else "All circuit attempts:\n")
+            for attempt in case.results or []:
+                if attempt.success:
+                    file.write(
+                        f"  [{attempt.status}] {attempt.circuit_string}: "
+                        f"fit={attempt.mean_fit_error:.3f}%, BIC={attempt.bic:.3f}, "
+                        f"AIC={attempt.aic:.3f}, param={attempt.max_param_error:.2f}%, "
+                        f"time={attempt.elapsed_seconds:.3f}s, "
+                        f"flags={', '.join(attempt.flags) if attempt.flags else '-'}\n"
+                    )
+                else:
+                    file.write(
+                        f"  [{attempt.status}] {attempt.circuit_string}: "
+                        f"time={attempt.elapsed_seconds:.3f}s, {attempt.error_message}\n"
+                    )
+            file.write("\nПараметры лучшей модели:\n" if ru else "\nBest parameters:\n")
+            if result.model:
+                for name, value, confidence in zip(
+                    parameter_names(result.circuit_string),
+                    result.model.parameters_,
+                    result.model.conf_,
+                ):
+                    rel_error = abs(confidence / value) * 100 if value != 0 and confidence is not None else np.inf
+                    file.write(f"  {name:<12} = {value:.6e} +/- {confidence:.6e} ({rel_error:.2f}%)\n")
+
+    def export_batch_package(self, parent_directory, exports, *, timestamp=None):
+        parent = Path(parent_directory)
+        if not parent.is_dir():
+            raise ValueError(self.t("Export parent folder does not exist: {path}").format(path=parent))
+        timestamp = timestamp or datetime.now().strftime("%Y%m%d-%H%M%S")
+        final_path = self._unique_package_path(parent, timestamp)
+        temporary_path = Path(tempfile.mkdtemp(prefix=".eis-solver-export-", dir=parent))
+        saved_relative = []
+        original_index = self.current_case_index
+        all_results_headers = [
+            "case_index", "result_index", "file", "file_name", "selected_channel",
+            "circuit", "is_best", "success", "status", "fit_percent",
+            "max_param_error_percent", "weighted_rss", "aic", "bic", "n_params",
+            "elapsed_seconds", "starts_attempted", "starts_succeeded",
+            "best_start_index", "flags", "error_message",
+        ]
+        best_parameter_headers = [
+            "case_index", "file", "file_name", "selected_channel", "circuit",
+            "parameter", "value", "confidence", "relative_error_percent",
+        ]
+        parser_headers = [
+            "case_index", "file", "file_name", "source_format",
+            "selected_channel", "key", "value",
+        ]
+        kk_headers = [
+            "case_index", "file", "file_name", "source_format", "selected_channel",
+            "status", "success", "rmse_percent", "max_error_percent", "mu",
+            "n_rc", "flags", "error_message",
+        ]
+        spectrum_headers = [
+            "point_index", "frequency_hz", "z_real_ohm", "z_imag_ohm",
+            "minus_z_imag_ohm", "z_magnitude_ohm", "phase_deg",
+            "fit_z_real_ohm", "fit_z_imag_ohm", "fit_minus_z_imag_ohm",
+            "fit_z_magnitude_ohm", "fit_phase_deg", "relative_residual_percent",
+        ]
+        manifest = {
+            "format": "eis-solver-batch-export-v1",
+            "application_version": __version__,
+            "created_at_local": datetime.now().astimezone().isoformat(),
+            "ui_language": self.language,
+            "selection": dict(exports),
+            "files": [],
+            "experiments": [],
+        }
+        restored_selection = False
+        try:
+            if exports.get("summary"):
+                rows = self.batch_summary_rows()
+                path = temporary_path / "summary.csv"
+                self.write_csv(path, list(rows[0].keys()) if rows else [], rows)
+                saved_relative.append(path.relative_to(temporary_path))
+                manifest["files"].append(path.name)
+            if exports.get("excel"):
+                path = temporary_path / "workbook.xlsx"
+                self.write_xlsx(path)
+                saved_relative.append(path.relative_to(temporary_path))
+                manifest["files"].append(path.name)
+
+            for index, case in enumerate(self.cases, start=1):
+                folder_name = self.safe_experiment_name(index, case.file_path)
+                experiment_path = temporary_path / folder_name
+                experiment_path.mkdir()
+                experiment_manifest = {
+                    "index": index,
+                    "source_file": case.file_path,
+                    "selected_channel": case.selected_channel,
+                    "folder": folder_name,
+                    "fit_status": case.best_result.status if case.best_result else "NOT_FIT",
+                    "files": [],
+                }
+                manifest["experiments"].append(experiment_manifest)
+
+                def remember(path):
+                    relative = path.relative_to(temporary_path)
+                    saved_relative.append(relative)
+                    experiment_manifest["files"].append(
+                        path.relative_to(experiment_path).as_posix()
                     )
 
-            file.write("\nBest parameters:\n")
-            model = case.best_result.model
-            for name, value, confidence in zip(parameter_names(case.best_result.circuit_string), model.parameters_, model.conf_):
-                rel_error = (abs(confidence / value) * 100) if value != 0 and confidence is not None else np.inf
-                file.write(f"  {name:<12} = {value:.6e} +/- {confidence:.6e} ({rel_error:.2f}%)\n")
+                if exports.get("source") and Path(case.file_path).is_file():
+                    path = experiment_path / f"source_{Path(case.file_path).name}"
+                    shutil.copy2(case.file_path, path)
+                    remember(path)
+                if exports.get("spectrum"):
+                    path = experiment_path / "spectrum_and_fit.csv"
+                    self.write_csv(path, spectrum_headers, self.spectrum_rows(case))
+                    remember(path)
+                if exports.get("all_results"):
+                    path = experiment_path / "all_results.csv"
+                    self.write_csv(path, all_results_headers, self.all_results_rows([case]))
+                    remember(path)
+                if exports.get("best_params"):
+                    path = experiment_path / "best_parameters.csv"
+                    self.write_csv(path, best_parameter_headers, self.best_parameter_rows([case]))
+                    remember(path)
+                if exports.get("parser"):
+                    path = experiment_path / "parser_metadata.csv"
+                    self.write_csv(path, parser_headers, self.parser_metadata_rows([case]))
+                    remember(path)
+                if exports.get("kk"):
+                    path = experiment_path / "kk_check.csv"
+                    self.write_csv(path, kk_headers, self.kk_check_rows([case]))
+                    remember(path)
+                if exports.get("reliable"):
+                    path = experiment_path / "reliable_decision.json"
+                    payload = case.inference_payload or {"decision": case.inference_decision}
+                    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+                    remember(path)
+                if exports.get("report"):
+                    path = experiment_path / "report.txt"
+                    self.write_case_report(case, path)
+                    remember(path)
+                if any(exports.get(key) for key in ("nyquist", "bode", "residuals", "kk_plot")):
+                    self.current_case_index = index - 1
+                    self.plot_data()
+                    figures = {
+                        "nyquist": (self.canvas.figure, "nyquist.png"),
+                        "bode": (self.bode_canvas.figure, "bode.png"),
+                        "residuals": (self.residual_canvas.figure, "residuals.png"),
+                        "kk_plot": (self.kk_canvas.figure, "kk_check.png"),
+                    }
+                    for key, (figure, filename) in figures.items():
+                        if exports.get(key):
+                            path = experiment_path / filename
+                            figure.savefig(path, dpi=200, bbox_inches="tight")
+                            remember(path)
 
-        self.canvas.figure.savefig(plot_path, dpi=200, bbox_inches="tight")
-        self.bode_canvas.figure.savefig(bode_path, dpi=200, bbox_inches="tight")
-        self.residual_canvas.figure.savefig(residual_path, dpi=200, bbox_inches="tight")
-        self.kk_canvas.figure.savefig(kk_path, dpi=200, bbox_inches="tight")
-        return [report_path, plot_path, bode_path, residual_path, kk_path]
+            if 0 <= original_index < len(self.cases):
+                self.current_case_index = original_index
+                self.cases_table.selectRow(original_index)
+                self.set_current_case(original_index)
+            restored_selection = True
+
+            manifest_path = temporary_path / "manifest.json"
+            manifest_path.write_text(
+                json.dumps(manifest, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            saved_relative.append(manifest_path.relative_to(temporary_path))
+            temporary_path.rename(final_path)
+        except Exception:
+            shutil.rmtree(temporary_path, ignore_errors=True)
+            raise
+        finally:
+            if not restored_selection and 0 <= original_index < len(self.cases):
+                try:
+                    self.current_case_index = original_index
+                    self.cases_table.selectRow(original_index)
+                    self.set_current_case(original_index)
+                except Exception:
+                    pass
+        return final_path, [final_path / path for path in saved_relative]
 
 
 def packaged_release_smoke(file_path: str) -> int:
