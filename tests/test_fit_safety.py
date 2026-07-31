@@ -17,6 +17,7 @@ from eis_core import (
 )
 from eis_io import load_text_eis_file
 from eis_io import EisDataset, clean_dataset, load_text_eis_file
+from tests.create_biologic_fixture import create_fixture
 
 
 class _SuccessfulCircuit:
@@ -47,6 +48,19 @@ class _PredictionModel:
 
 
 class FitSafetyTests(unittest.TestCase):
+    def test_generated_public_biologic_mpt_fixture_is_readable(self):
+        import tempfile
+        from pathlib import Path
+        from eis_io import load_eis_file
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = create_fixture(Path(directory) / "synthetic.mpt")
+            dataset = load_eis_file(path)
+
+        self.assertEqual(dataset.source_format, "biologic_mpt")
+        self.assertEqual(len(dataset.frequencies), 49)
+        self.assertEqual(dataset.metadata["selected_channel"], "Z")
+
     def test_embedded_vendor_header_is_used_instead_of_metadata_numbers(self):
         import tempfile
         from pathlib import Path

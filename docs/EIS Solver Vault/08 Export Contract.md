@@ -1,28 +1,41 @@
 # Контракт экспорта
 
-Export is available through:
+Пакетный экспорт доступен через `Файл → Экспорт...`. Пользователь выбирает
+состав данных и родительскую папку. Приложение создаёт новый каталог:
 
 ```text
-File -> Export...
+EIS-Solver-export-YYYYMMDD-HHMMSS/
 ```
 
-The user chooses a base name, and the app writes one or more outputs.
+Если каталог с таким временем уже существует, к имени добавляется числовой
+суффикс. Запись атомарная: сначала пакет полностью собирается во временной
+папке в том же родительском каталоге, затем переименовывается. При ошибке
+временная папка удаляется, незавершённый конечный пакет не остаётся.
 
 ## Выходные файлы
 
-| Output | Purpose |
+| Путь | Назначение |
 |---|---|
-| `_summary.csv` | one row per loaded case |
-| `_all_results.csv` | every circuit attempt for every case |
-| `_best_parameters.csv` | best-fit parameters and confidence values |
-| `_parser_metadata.csv` | parser metadata and detected columns |
-| `_kk_check.csv` | Kramers-Kronig/Lin-KK data-validity summary |
-| `_workbook.xlsx` | Excel workbook with five sheets |
-| `_report.txt` | selected-case text report |
-| `_nyquist.png` | selected-case Nyquist plot |
-| `_bode.png` | selected-case Bode plot |
-| `_residuals.png` | selected-case residual plot |
-| `_kk_check.png` | selected-case KK reconstruction/error plot |
+| `summary.csv` | одна строка на каждый загруженный опыт |
+| `workbook.xlsx` | общая книга Excel с пятью листами |
+| `manifest.json` | версия, язык, выбор пользователя и список файлов пакета |
+| `NNN_<имя>/source_<имя>` | неизменённая копия исходного файла |
+| `NNN_<имя>/spectrum_and_fit.csv` | исходный спектр, fitted-кривая и относительный остаток |
+| `NNN_<имя>/all_results.csv` | все попытки схем для опыта |
+| `NNN_<имя>/best_parameters.csv` | параметры лучшей модели и локальные ошибки |
+| `NNN_<имя>/parser_metadata.csv` | метаданные парсера и найденные колонки |
+| `NNN_<имя>/kk_check.csv` | сводка Lin-KK для опыта |
+| `NNN_<имя>/reliable_decision.json` | полный надёжный inference либо явное пустое решение |
+| `NNN_<имя>/report.txt` | текстовый отчёт на выбранном языке интерфейса |
+| `NNN_<имя>/nyquist.png` | график Найквиста |
+| `NNN_<имя>/bode.png` | график Боде |
+| `NNN_<имя>/residuals.png` | график остатков |
+| `NNN_<имя>/kk_check.png` | реконструкция и ошибка Lin-KK |
+
+Папка опыта всегда получает порядковый трёхзначный префикс. Имя очищается от
+символов, запрещённых Windows, поэтому один и тот же пакет переносим между
+macOS и Windows. Исходник получает префикс `source_`, чтобы файл с именем
+`report.txt` не мог затереть созданный отчёт.
 
 ## Листы книги Excel
 
@@ -37,13 +50,28 @@ flowchart TD
 
 ## Стабильный состав данных
 
-CSV/XLSX column names stay English and stable even when the GUI language is Russian.
+Названия колонок CSV/XLSX и листов книги остаются английскими и стабильными,
+даже если интерфейс и текстовый отчёт русские.
 
-This is intentional:
+Это позволяет безопасно читать пакет скриптами, не ломает шаблоны таблиц и
+даёт будущим модулям Chem Suite стабильный контракт.
 
-- scripts can consume exports safely;
-- spreadsheet templates do not break;
-- future Chem Suite modules can rely on stable keys.
+## Спектр и fitted-кривая
+
+`spectrum_and_fit.csv` содержит частоту, действительную и мнимую части,
+`-Im(Z)`, модуль и фазу исходного спектра. При наличии лучшей модели рядом
+записываются те же компоненты предсказания и относительный комплексный
+остаток. Если опыт ещё не подобран, fit-поля остаются пустыми.
+
+## Manifest
+
+`manifest.json` имеет формат `eis-solver-batch-export-v1` и хранит:
+
+- версию приложения и локальное время создания;
+- язык интерфейса;
+- точный набор выбранных выходов;
+- исходный путь, канал, fit-status и папку каждого опыта;
+- список фактически созданных файлов внутри каждой папки.
 
 ## Состав сводной таблицы
 

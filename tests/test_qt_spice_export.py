@@ -1,7 +1,8 @@
 import os
+import csv
+import json
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -12,18 +13,25 @@ from PySide6.QtWidgets import QApplication
 
 from eis_controller import ControllerPackageResult
 from eis_core import DatasetScale, FitResult, KramersKronigResult
-from eis_qt import AnalysisCase, EisQtApp, ReliableInferenceWorker
+from eis_qt import AnalysisCase, EisQtApp, ExportDialog, ReliableInferenceWorker
 from eis_spice_export import SpiceExportRefused, SpicePackageResult
+
+
+class FixtureModel:
+    def __init__(self):
+        self.parameters_ = np.array([1.0, 2.0, 1e-3])
+        self.conf_ = np.array([0.1, 0.2, 1e-4])
+
+    def predict(self, frequencies):
+        frequencies = np.asarray(frequencies)
+        return np.ones(frequencies.shape, dtype=complex) * (1.0 - 0.1j)
 
 
 def fitted_case(source: Path):
     best = FitResult(
         circuit_string="R0-p(R1,C1)",
         success=True,
-        model=SimpleNamespace(
-            parameters_=np.array([1.0, 2.0, 1e-3]),
-            conf_=np.array([0.1, 0.2, 1e-4]),
-        ),
+        model=FixtureModel(),
         mean_fit_error=0.2,
         bic=-10.0,
         status="OK",
@@ -78,6 +86,26 @@ class QtSpiceExportTests(unittest.TestCase):
                 "Рассчитать надёжный вывод",
             )
 
+    def test_russian_language_translates_presets_and_tabs(self):
+        self.window.set_language("ru")
+
+        self.assertEqual(self.window.tabs.tabText(0), "Найквист")
+        self.assertEqual(self.window.interface_combo.currentText(), "Скрининг интерфейса")
+        self.assertEqual(self.window.transport_combo.currentText(), "Выкл.")
+        self.assertEqual(
+            self.window.interface_combo.currentData(),
+            "Interface screening",
+        )
+
+    def test_export_dialog_is_fully_localized(self):
+        dialog = ExportDialog(language="ru")
+        self.addCleanup(dialog.close)
+
+        self.assertEqual(dialog.windowTitle(), "Экспорт")
+        self.assertEqual(dialog.summary_box.text(), "Общая сводка CSV")
+        self.assertEqual(dialog.source_box.text(), "Копия исходного файла")
+        self.assertEqual(dialog.report_box.text(), "Текстовый отчёт")
+
     @patch("eis_qt.run_inference")
     def test_reliable_worker_uses_selected_channel(self, run_inference_mock):
         payload = {"decision": {"verdict": "recommended"}}
@@ -102,6 +130,68 @@ class QtSpiceExportTests(unittest.TestCase):
             self.assertFalse(self.window.spice_export_action.isVisible())
             self.assertFalse(self.window.controller_export_action.isVisible())
             self.assertFalse(self.window.spice_separator_action.isVisible())
+
+    def test_batch_export_creates_one_selected_package_per_experiment(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            first = root / "first.csv"
+            second = root / "report.txt"
+            first.write_text("first source", encoding="utf-8")
+            second.write_text("second source", encoding="utf-8")
+            self.window.cases = [fitted_case(first), fitted_case(second)]
+            self.window.current_case_index = 1
+            exports = {
+                "summary": True,
+                "excel": False,
+                "source": True,
+                "spectrum": True,
+                "all_results": True,
+                "best_params": True,
+                "parser": True,
+                "kk": True,
+                "reliable": True,
+                "report": True,
+                "nyquist": False,
+                "bode": False,
+                "residuals": False,
+                "kk_plot": False,
+            }
+
+            package, saved = self.window.export_batch_package(
+                root,
+                exports,
+                timestamp="20260801-120000",
+            )
+
+            self.assertEqual(package.name, "EIS-Solver-export-20260801-120000")
+            self.assertTrue((package / "summary.csv").is_file())
+            experiment_dirs = sorted(path for path in package.iterdir() if path.is_dir())
+            self.assertEqual([path.name for path in experiment_dirs], ["001_first", "002_report"])
+            for experiment in experiment_dirs:
+                self.assertTrue((experiment / "spectrum_and_fit.csv").is_file())
+                self.assertTrue((experiment / "all_results.csv").is_file())
+                self.assertTrue((experiment / "best_parameters.csv").is_file())
+                self.assertTrue((experiment / "parser_metadata.csv").is_file())
+                self.assertTrue((experiment / "kk_check.csv").is_file())
+                self.assertTrue((experiment / "reliable_decision.json").is_file())
+                self.assertTrue((experiment / "report.txt").is_file())
+            self.assertEqual(
+                (package / "002_report" / "source_report.txt").read_text(encoding="utf-8"),
+                "second source",
+            )
+            with (package / "001_first" / "spectrum_and_fit.csv").open(
+                encoding="utf-8-sig", newline=""
+            ) as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(len(rows), 20)
+            self.assertNotEqual(rows[0]["fit_z_real_ohm"], "")
+            manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["format"], "eis-solver-batch-export-v1")
+            self.assertEqual(manifest["files"], ["summary.csv"])
+            self.assertEqual(len(manifest["experiments"]), 2)
+            self.assertIn("source_report.txt", manifest["experiments"][1]["files"])
+            self.assertEqual(self.window.current_case_index, 1)
+            self.assertTrue(all(path.is_file() for path in saved))
             self.window.pro_toggle_button.setChecked(True)
             self.assertTrue(self.window.spice_export_action.isVisible())
             self.assertTrue(self.window.controller_export_action.isVisible())

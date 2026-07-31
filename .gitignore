@@ -23,3 +23,8 @@ release-passport*.json
 # Re-downloadable validation corpora and generated batch artifacts.
 validation_data/raw/
 validation_data/artifacts/
+
+# Private laboratory material and early Chem Suite tooling.
+tools/
+swagelok_test/
+*Swagelok*.md

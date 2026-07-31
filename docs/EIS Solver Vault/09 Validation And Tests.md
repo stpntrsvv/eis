@@ -8,7 +8,7 @@ This page records what has been validated so far and what should become formal t
 - CLI on `double very good eis.txt`.
 - Circuit list duplicate check.
 - Generic text parser.
-- BioLogic `.mpt` parser using public galvani sample.
+- BioLogic `.mpt` parser using a generated, non-private two-arc fixture.
 - Non-EIS `.mpr` correctly rejected for missing EIS columns.
 - GUI offscreen creation.
 - GUI worker auto-fit on txt and `.mpt`.
@@ -33,8 +33,10 @@ This page records what has been validated so far and what should become formal t
 - Три внеэкранных Qt-теста подтверждают, что действие SPICE скрыто вне
   расширенного режима, вызывает общий экспортёр и восстанавливается после
   отказа.
-- Полный набор из 129 автоматических тестов проходит после унификации
-  вычислительного пути GUI и CLI.
+- Полный набор из 135 автоматических тестов проходит после добавления
+  пакетного GUI-экспорта, локализации и воспроизводимого BioLogic fixture.
+- Внеэкранные Qt-тесты проверяют русский текст вкладок/пресетов/экспорта и
+  пакет из двух опытов, включая fitted CSV, manifest и восстановление выбора.
 - Сгенерированные варианты `float32` и Q31 собираются GCC на рабочем
   компьютере в строгом режиме C99 без предупреждений.
 - Исполняемая проверочная программа подтверждает побитовое совпадение Q31
@@ -42,12 +44,19 @@ This page records what has been validated so far and what should become formal t
 - Сквозной экспорт реального двухдугового спектра прошёл ворота частотной
   ошибки для периода `100 мкс`; целевая сборка и измерение на STM32F103 ещё
   не выполнялись.
-- Кандидат `0.9.0` собран PyInstaller на Python 3.14.
+- Версия `1.0.0` собрана PyInstaller на Python 3.14 для macOS ARM64; чистая
+  Windows x64-сборка выполняется GitHub Actions.
 - Собранный exe функционально обработал обычный TXT и BioLogic MPT: создание
   GUI, чтение, KK и реальный подбор завершились с кодом `0`.
 - `galvani` и его полный текст GPL добавлены в каталог сборки явно.
 - Единая команда `eis_release_check.py` прошла GUI, CLI, собранный exe,
   контроллерный C и настоящий ngspice без отказов.
+
+Приватные лабораторные `.mpr` и заделы Chem Suite из `swagelok_test/` и
+`tools/` не входят в репозиторий и выпускные артефакты. Windows/macOS CI
+создают MPT fixture командой
+`python tests/create_biologic_fixture.py ci-biologic.mpt`; это отдельно
+проверяет упаковку `galvani`, не раскрывая пользовательские данные.
 
 ## Выпускная приёмка
 

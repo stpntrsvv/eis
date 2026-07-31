@@ -19,7 +19,7 @@
 
 Пример для раздела Methods:
 
-> Спектры анализировали в EIS Solver v0.9.0 (Stepan Tarasov, 2026) с
+> Спектры анализировали в EIS Solver v1.0.0 (Stepan Tarasov, 2026) с
 > автоматической маршрутизацией adaptive_v2. Согласованность данных проверяли
 > методом Lin-KK; модели сравнивали по BIC. Для воспроизводимости сохраняли
 > полный экспорт результатов и диагностические флаги.
@@ -33,7 +33,7 @@
 
 **Текстовый вариант:**
 
-> Tarasov, S. (2026). *EIS Solver* (Version 0.9.0) [Computer software].
+> Tarasov, S. (2026). *EIS Solver* (Version 1.0.0) [Computer software].
 > https://github.com/stpntrsvv/eis
 
 После появления архивного DOI релиза ссылку на GitHub следует заменить или
@@ -46,7 +46,7 @@
   author  = {Tarasov, Stepan},
   title   = {EIS Solver},
   year    = {2026},
-  version = {0.9.0},
+  version = {1.0.0},
   url     = {https://github.com/stpntrsvv/eis},
   note    = {Electrochemical impedance spectroscopy analysis software}
 }
